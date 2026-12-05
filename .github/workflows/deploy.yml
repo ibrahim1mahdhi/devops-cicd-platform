@@ -1,0 +1,68 @@
+name: Deploy
+
+# Runs after a successful CI run on main (image already pushed to GHCR), or manually.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (git SHA). Defaults to the current commit."
+        required: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Linux server
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.PUBLIC_URL }}
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      IMAGE: ghcr.io/${{ github.repository }}
+      IMAGE_TAG: ${{ inputs.image_tag || github.event.workflow_run.head_sha || github.sha }}
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/taskflow' }}
+    steps:
+      - name: Skip when the server is not configured
+        if: env.SSH_HOST == '' || env.SSH_PRIVATE_KEY == ''
+        run: echo "::notice::SSH_HOST / SSH_PRIVATE_KEY secrets not set — deployment skipped."
+
+      - uses: actions/checkout@v7
+        if: env.SSH_HOST != '' && env.SSH_PRIVATE_KEY != ''
+        with:
+          ref: ${{ env.IMAGE_TAG }}
+
+      - name: Configure SSH
+        if: env.SSH_HOST != '' && env.SSH_PRIVATE_KEY != ''
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: Upload deployment files
+        if: env.SSH_HOST != '' && env.SSH_PRIVATE_KEY != ''
+        run: |
+          SSH="ssh -i ~/.ssh/deploy_key -p $SSH_PORT"
+          $SSH "$SSH_USER@$SSH_HOST" "mkdir -p $DEPLOY_DIR"
+          scp -i ~/.ssh/deploy_key -P "$SSH_PORT" docker-compose.prod.yml scripts/deploy.sh \
+            "$SSH_USER@$SSH_HOST:$DEPLOY_DIR/"
+
+      - name: Deploy and verify health
+        if: env.SSH_HOST != '' && env.SSH_PRIVATE_KEY != ''
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "cd $DEPLOY_DIR && IMAGE=$IMAGE IMAGE_TAG=$IMAGE_TAG bash deploy.sh"

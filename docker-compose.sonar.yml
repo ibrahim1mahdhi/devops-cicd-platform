@@ -1,0 +1,14 @@
+# Optional self-hosted SonarQube for local analysis.
+#   docker compose -f docker-compose.sonar.yml up -d   →  http://localhost:9000 (admin / admin)
+services:
+  sonarqube:
+    image: sonarqube:community
+    ports:
+      - "${SONAR_PORT:-9000}:9000"
+    volumes:
+      - sonar_data:/opt/sonarqube/data
+      - sonar_extensions:/opt/sonarqube/extensions
+
+volumes:
+  sonar_data:
+  sonar_extensions:
