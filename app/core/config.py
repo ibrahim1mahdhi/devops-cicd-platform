@@ -12,7 +12,8 @@ class Settings(BaseSettings):
     environment: str = "development"
     # Injected at image build time by CI (git SHA); "dev" when running from source.
     app_version: str = "dev"
-    database_url: str = "postgresql+psycopg://taskflow:taskflow@localhost:5432/taskflow"
+    # Required: no default, so credentials never live in the code.
+    database_url: str
     cors_origins: list[str] = []
 
 

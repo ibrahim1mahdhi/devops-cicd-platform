@@ -1,7 +1,11 @@
-.PHONY: install up down db test lint format migrate logs
+.PHONY: install lock up down db test lint format migrate logs
 
 install:            ## Create the virtualenv and install dev dependencies
-	python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+	python3 -m venv .venv && .venv/bin/pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
+
+lock:               ## Re-generate hash-locked requirements after editing the .in files
+	.venv/bin/pip-compile -q --generate-hashes --strip-extras --allow-unsafe -o requirements.txt requirements.in
+	.venv/bin/pip-compile -q --generate-hashes --strip-extras --allow-unsafe -o requirements-dev.txt requirements.in requirements-dev.in
 
 up:                 ## Build and start API + PostgreSQL
 	docker compose up -d --build
@@ -22,7 +26,7 @@ format:             ## Auto-format the code
 	.venv/bin/ruff check --fix . && .venv/bin/ruff format .
 
 migrate:            ## Create a new migration: make migrate m="add field"
-	DATABASE_URL=postgresql+psycopg://taskflow:taskflow@localhost:5440/taskflow .venv/bin/alembic revision --autogenerate -m "$(m)"
+	set -a && . ./.env && set +a && DATABASE_URL=postgresql+psycopg://$$POSTGRES_USER:$$POSTGRES_PASSWORD@localhost:5440/$$POSTGRES_DB .venv/bin/alembic revision --autogenerate -m "$(m)"
 
 logs:               ## Follow API logs
 	docker compose logs -f api

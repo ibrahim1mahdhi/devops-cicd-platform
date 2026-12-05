@@ -1,4 +1,5 @@
 # Local development stack: API + PostgreSQL.
+#   cp .env.example .env   (then set a password)
 #   docker compose up --build
 services:
   db:
@@ -6,7 +7,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-taskflow}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-taskflow}
     ports:
       - "${POSTGRES_PORT:-5440}:5432"
@@ -22,7 +23,7 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-taskflow}:${POSTGRES_PASSWORD:-taskflow}@db:5432/${POSTGRES_DB:-taskflow}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-taskflow}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-taskflow}
       ENVIRONMENT: development
     ports:
       - "${API_PORT:-8010}:8000"

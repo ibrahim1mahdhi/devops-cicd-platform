@@ -8,7 +8,7 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --require-hashes --only-binary :all: --no-deps -r requirements.txt
 
 # ───── Runtime stage: slim image, non-root user ─────
 FROM python:3.12-slim AS runtime

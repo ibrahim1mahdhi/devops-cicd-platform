@@ -24,11 +24,12 @@ flowchart TD
 
 | Stage | What happens | Where |
 | --- | --- | --- |
+| Supply chain | Actions pinned to full commit SHAs; Python dependencies hash-locked and installed from wheels only | all workflows, `Dockerfile` |
 | Lint | `ruff check` + `ruff format --check` | `ci.yml` → `lint` |
 | Test | Pytest against a real PostgreSQL service container; Alembic `upgrade → downgrade → upgrade` round-trip; coverage XML + JUnit report | `ci.yml` → `test` |
 | Quality | SonarQube scan with coverage, waits for the quality gate | `ci.yml` → `sonarqube` |
 | Package | Multi-stage Docker build, smoke test of the real image against PostgreSQL, push to GHCR tagged with the commit SHA and `latest` | `ci.yml` → `docker` |
-| Deploy | After a green CI on `main`: copy compose file + script over SSH, pull the image, restart, verify `/health/ready`, roll back on failure | `deploy.yml`, `scripts/deploy.sh` |
+| Deploy | After a green CI triggered by a push to `main` of this repository (never a fork): copy compose file + script over SSH, pull the image, restart, verify `/health/ready`, roll back on failure | `deploy.yml`, `scripts/deploy.sh` |
 
 ## The application
 
@@ -71,6 +72,7 @@ docker-compose.sonar.yml optional self-hosted SonarQube
 Requirements: Docker, Python 3.12.
 
 ```bash
+cp .env.example .env             # then set POSTGRES_PASSWORD (and the same value in DATABASE_URL)
 docker compose up -d --build     # API on http://localhost:8010, PostgreSQL on localhost:5440
 curl localhost:8010/health/ready
 ```
@@ -83,11 +85,15 @@ make test        # starts PostgreSQL if needed, runs pytest with coverage
 make lint
 ```
 
-Ports can be changed with `API_PORT` / `POSTGRES_PORT` environment variables.
+Ports can be changed with `API_PORT` / `POSTGRES_PORT` in `.env`.
+
+### Dependencies
+
+Direct dependencies are declared in `requirements.in` / `requirements-dev.in`. The `.txt` files are generated lock files with a SHA-256 hash for every package; CI, Docker and `make install` install them with `--require-hashes --only-binary :all:`, so a tampered package or a source build script can never run. After editing a `.in` file, run `make lock`.
 
 ## Environment variables & secrets
 
-Application settings are read from the environment (see `.env.example`). `.env` is git-ignored; real values only live on the server and in GitHub secrets.
+Application settings are read from the environment (see `.env.example`). `DATABASE_URL` has no default, so no credentials exist in the code. `.env` is git-ignored; real values only live on the server and in GitHub secrets. The CI database is a throwaway container with password-less `trust` auth, so the workflows contain no credentials either.
 
 **GitHub repository → Settings → Secrets and variables → Actions**
 

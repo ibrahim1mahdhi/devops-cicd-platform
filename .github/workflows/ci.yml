@@ -22,13 +22,14 @@ jobs:
     name: Lint (ruff)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
+      - name: Install locked dependencies (hash-checked, wheels only)
+        run: pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
 
@@ -40,23 +41,25 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: taskflow
-          POSTGRES_PASSWORD: taskflow
           POSTGRES_DB: taskflow
+          # Throwaway database that only lives for this job: no password needed.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U taskflow"
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DATABASE_URL: postgresql+psycopg://taskflow:taskflow@localhost:5432/taskflow
-      TEST_DATABASE_URL: postgresql+psycopg://taskflow:taskflow@localhost:5432/taskflow_test
+      DATABASE_URL: postgresql+psycopg://taskflow@localhost:5432/taskflow
+      TEST_DATABASE_URL: postgresql+psycopg://taskflow@localhost:5432/taskflow_test
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
+      - name: Install locked dependencies (hash-checked, wheels only)
+        run: pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
       - name: Check migrations apply and roll back cleanly
         run: |
           alembic upgrade head
@@ -64,7 +67,7 @@ jobs:
           alembic upgrade head
       - name: Run tests with coverage
         run: pytest --junitxml=test-results.xml
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-reports
@@ -83,17 +86,17 @@ jobs:
       - name: Skip when SonarQube is not configured
         if: env.SONAR_TOKEN == ''
         run: echo "::notice::SONAR_TOKEN secret not set — SonarQube analysis skipped."
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.SONAR_TOKEN != ''
         with:
           fetch-depth: 0 # full history for accurate blame / new-code detection
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.SONAR_TOKEN != ''
         with:
           name: test-reports
       - name: SonarQube scan + quality gate
         if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         with:
           args: >
             -Dsonar.qualitygate.wait=true
@@ -108,11 +111,11 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
@@ -120,7 +123,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build image (loaded locally for the smoke test)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
@@ -133,11 +136,11 @@ jobs:
         run: |
           docker network create smoke
           docker run -d --name db --network smoke \
-            -e POSTGRES_USER=taskflow -e POSTGRES_PASSWORD=taskflow -e POSTGRES_DB=taskflow \
+            -e POSTGRES_USER=taskflow -e POSTGRES_DB=taskflow -e POSTGRES_HOST_AUTH_METHOD=trust \
             postgres:16-alpine
           until docker exec db pg_isready -U taskflow; do sleep 1; done
           docker run -d --name api --network smoke -p 8000:8000 \
-            -e DATABASE_URL=postgresql+psycopg://taskflow:taskflow@db:5432/taskflow \
+            -e DATABASE_URL=postgresql+psycopg://taskflow@db:5432/taskflow \
             taskflow-api:ci
           for i in $(seq 30); do
             curl -fsS http://localhost:8000/health/ready && exit 0
@@ -148,7 +151,7 @@ jobs:
 
       - name: Log in to GitHub Container Registry
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -156,7 +159,7 @@ jobs:
 
       - name: Push image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true

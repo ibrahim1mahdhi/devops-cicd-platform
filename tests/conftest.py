@@ -1,24 +1,35 @@
 """
 Tests run against a real PostgreSQL database (same engine as production).
 
-Locally:  docker compose up -d db   (exposed on localhost:5440)
+Locally:  cp .env.example .env && docker compose up -d db   (exposed on localhost:5440)
 In CI:    a postgres service container, see .github/workflows/ci.yml
 Override with TEST_DATABASE_URL if needed.
 """
 
 import os
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker
+from dotenv import dotenv_values
 
-from app.db.session import Base, get_db
-from app.main import app
 
-TEST_DATABASE_URL = os.getenv(
-    "TEST_DATABASE_URL", "postgresql+psycopg://taskflow:taskflow@localhost:5440/taskflow_test"
-)
+def _local_test_url() -> str:
+    env = {**dotenv_values(".env"), **os.environ}
+    user = env.get("POSTGRES_USER", "taskflow")
+    password = env.get("POSTGRES_PASSWORD", "")
+    port = env.get("POSTGRES_PORT", "5440")
+    return f"postgresql+psycopg://{user}:{password}@localhost:{port}/taskflow_test"
+
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL") or _local_test_url()
+# The app reads DATABASE_URL at import time; point it at the test database.
+os.environ.setdefault("DATABASE_URL", TEST_DATABASE_URL)
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from app.db.session import Base, get_db  # noqa: E402
+from app.main import app  # noqa: E402
 
 
 def _ensure_database(url: str) -> None:
